@@ -111,6 +111,18 @@ def load_user_df(nama_tab: str, kolom: list, username: str) -> pd.DataFrame:
     return df_all[df_all["username"] == username].copy().reset_index(drop=True)
 
 
+def append_user_rows(nama_tab: str, rows_list: list[dict], kolom: list, username: str) -> None:
+    """Menambahkan baris baru langsung di bawah (aman dari bentrok Apps Script)."""
+    ws = get_or_create_worksheet(nama_tab, kolom)
+    values_to_append = []
+    for r in rows_list:
+        r_copy = dict(r)
+        r_copy["username"] = username
+        values_to_append.append([str(r_copy.get(k, "")) for k in kolom])
+    if values_to_append:
+        ws.append_rows(values_to_append, value_input_option="USER_ENTERED")
+
+
 def save_user_df(nama_tab: str, df_user: pd.DataFrame, kolom: list, username: str) -> None:
     """Menyimpan data user aktif tanpa mengganggu data milik user lain."""
     ws = get_or_create_worksheet(nama_tab, kolom)
@@ -349,7 +361,6 @@ def hitung_proyeksi_3_tahun(
                 "Kekayaan Bersih": round(aset - hutang, 0),
             }
         )
-        # Update untuk bulan berikutnya
         bayar_hutang_aktual = min(hutang, cicilan_bln)
         hutang = max(0.0, hutang - bayar_hutang_aktual)
         arus_kas_bersih = pendapatan_bln - pengeluaran_bln - bayar_hutang_aktual
@@ -390,15 +401,21 @@ if not df_hutang.empty:
 
 
 # ==========================================
-# SIDEBAR: INFO USER & PENGATURAN HARGA EMAS
+# SIDEBAR: INFO USER, SYNC & PENGATURAN HARGA EMAS
 # ==========================================
 with st.sidebar:
     st.title("💰 Keuangan Pro")
     st.success(f"👤 Akun aktif: **{CURRENT_USER}**")
-    if st.button("🚪 Logout", use_container_width=True):
-        st.session_state.logged_in = False
-        st.session_state.username = ""
-        st.rerun()
+    
+    c_sb1, c_sb2 = st.columns(2)
+    with c_sb1:
+        if st.button("🔄 Sync Data", use_container_width=True, help="Muat ulang transaksi terbaru dari email/Sheets"):
+            st.rerun()
+    with c_sb2:
+        if st.button("🚪 Logout", use_container_width=True):
+            st.session_state.logged_in = False
+            st.session_state.username = ""
+            st.rerun()
 
     st.divider()
     st.markdown("### 🪙 Harga Emas per Gram")
@@ -505,7 +522,7 @@ tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
         "➕ Catat Transaksi",
         "🧾 Manajemen Hutang",
         "📊 Grafik & Analisis",
-        "📋 Riwayat, Print & Hapus",
+        "📋 Riwayat, Edit & Hapus",
         "🔮 Prediksi 3 Tahun & AI",
     ]
 )
@@ -567,24 +584,16 @@ with tab1:
                 elif jenis_saldo == "Emas" and berat_gram <= 0:
                     st.warning("Masukkan berat emas lebih dari 0 gram.")
                 else:
-                    aset_baru = pd.DataFrame(
-                        [
-                            {
-                                "username": CURRENT_USER,
-                                "id": str(uuid.uuid4())[:8],
-                                "jenis_saldo": jenis_saldo,
-                                "nama_akun": nama_akun.strip(),
-                                "berat_gram": berat_gram,
-                                "saldo_awal": nominal_awal if jenis_saldo != "Emas" else berat_gram * harga_emas,
-                                "keterangan": ket_aset if ket_aset else "-",
-                            }
-                        ]
-                    )
-                    df_aset_save = pd.concat(
-                        [df_aset.drop(columns=["saldo_awal_rp", "saldo_saat_ini"], errors="ignore"), aset_baru],
-                        ignore_index=True,
-                    )
-                    save_user_df("aset", df_aset_save, KOLOM_ASET, CURRENT_USER)
+                    aset_baru = {
+                        "username": CURRENT_USER,
+                        "id": str(uuid.uuid4())[:8],
+                        "jenis_saldo": jenis_saldo,
+                        "nama_akun": nama_akun.strip(),
+                        "berat_gram": berat_gram,
+                        "saldo_awal": nominal_awal if jenis_saldo != "Emas" else berat_gram * harga_emas,
+                        "keterangan": ket_aset if ket_aset else "-",
+                    }
+                    append_user_rows("aset", [aset_baru], KOLOM_ASET, CURRENT_USER)
                     st.success(f"Pos **{nama_akun}** ({jenis_saldo}) tersimpan ke Google Sheets!")
                     st.rerun()
 
@@ -677,22 +686,18 @@ with tab2:
                 if nominal_trx <= 0:
                     st.warning("Nominal harus lebih dari 0!")
                 else:
-                    baru = pd.DataFrame(
-                        [
-                            {
-                                "username": CURRENT_USER,
-                                "id": str(uuid.uuid4())[:8],
-                                "tanggal": str(tgl_trx),
-                                "jenis": mode_trx,
-                                "akun_saldo": akun_trx,
-                                "kategori": kategori_trx,
-                                "nominal": nominal_trx,
-                                "keterangan": ket_trx if ket_trx else "-",
-                            }
-                        ]
-                    )
-                    df_transaksi = pd.concat([df_transaksi, baru], ignore_index=True)
-                    save_user_df("transaksi", df_transaksi, KOLOM_TRANSAKSI, CURRENT_USER)
+                    baru = {
+                        "username": CURRENT_USER,
+                        "id": str(uuid.uuid4())[:8],
+                        "tanggal": str(tgl_trx),
+                        "jenis": mode_trx,
+                        "akun_saldo": akun_trx,
+                        "kategori": kategori_trx,
+                        "nominal": nominal_trx,
+                        "keterangan": ket_trx if ket_trx else "-",
+                    }
+                    # Menggunakan append_user_rows agar aman dari bentrok Apps Script
+                    append_user_rows("transaksi", [baru], KOLOM_TRANSAKSI, CURRENT_USER)
                     st.success(
                         f"{mode_trx} **{kategori_trx}** ({akun_trx}) sebesar {format_rp(nominal_trx)} tersimpan!"
                     )
@@ -729,32 +734,29 @@ with tab2:
                     elif akun_asal == akun_tujuan:
                         st.warning("Akun asal dan akun tujuan tidak boleh sama.")
                     else:
-                        trx_tf = pd.DataFrame(
-                            [
-                                {
-                                    "username": CURRENT_USER,
-                                    "id": str(uuid.uuid4())[:8],
-                                    "tanggal": str(tgl_tf),
-                                    "jenis": "Transfer Keluar",
-                                    "akun_saldo": akun_asal,
-                                    "kategori": "Pindah Saldo / Top-Up",
-                                    "nominal": nominal_tf,
-                                    "keterangan": f"Ke {akun_tujuan}" + (f" ({ket_tf})" if ket_tf else ""),
-                                },
-                                {
-                                    "username": CURRENT_USER,
-                                    "id": str(uuid.uuid4())[:8],
-                                    "tanggal": str(tgl_tf),
-                                    "jenis": "Transfer Masuk",
-                                    "akun_saldo": akun_tujuan,
-                                    "kategori": "Pindah Saldo / Top-Up",
-                                    "nominal": nominal_tf,
-                                    "keterangan": f"Dari {akun_asal}" + (f" ({ket_tf})" if ket_tf else ""),
-                                },
-                            ]
-                        )
-                        df_transaksi = pd.concat([df_transaksi, trx_tf], ignore_index=True)
-                        save_user_df("transaksi", df_transaksi, KOLOM_TRANSAKSI, CURRENT_USER)
+                        trx_tf = [
+                            {
+                                "username": CURRENT_USER,
+                                "id": str(uuid.uuid4())[:8],
+                                "tanggal": str(tgl_tf),
+                                "jenis": "Transfer Keluar",
+                                "akun_saldo": akun_asal,
+                                "kategori": "Pindah Saldo / Top-Up",
+                                "nominal": nominal_tf,
+                                "keterangan": f"Ke {akun_tujuan}" + (f" ({ket_tf})" if ket_tf else ""),
+                            },
+                            {
+                                "username": CURRENT_USER,
+                                "id": str(uuid.uuid4())[:8],
+                                "tanggal": str(tgl_tf),
+                                "jenis": "Transfer Masuk",
+                                "akun_saldo": akun_tujuan,
+                                "kategori": "Pindah Saldo / Top-Up",
+                                "nominal": nominal_tf,
+                                "keterangan": f"Dari {akun_asal}" + (f" ({ket_tf})" if ket_tf else ""),
+                            },
+                        ]
+                        append_user_rows("transaksi", trx_tf, KOLOM_TRANSAKSI, CURRENT_USER)
                         st.success(
                             f"Berhasil memindahkan {format_rp(nominal_tf)} dari **{akun_asal}** ke **{akun_tujuan}**!"
                         )
@@ -790,25 +792,20 @@ with tab3:
                 if not nama_hutang or nominal_hutang <= 0:
                     st.warning("Isi nama hutang dan nominal lebih dari 0.")
                 else:
-                    hutang_baru = pd.DataFrame(
-                        [
-                            {
-                                "username": CURRENT_USER,
-                                "id": str(uuid.uuid4())[:8],
-                                "tanggal": str(tgl_hutang),
-                                "asal_hutang": asal_hutang,
-                                "jenis_hutang": jenis_hutang,
-                                "nama_hutang": nama_hutang.strip(),
-                                "pemberi_pinjaman": pemberi if pemberi else "-",
-                                "total_hutang": nominal_hutang,
-                                "sudah_dibayar": 0.0,
-                                "status": "Belum Lunas",
-                                "keterangan": ket_hutang if ket_hutang else "-",
-                            }
-                        ]
-                    )
-                    df_hutang = pd.concat([df_hutang, hutang_baru], ignore_index=True)
-                    save_user_df("hutang", df_hutang, KOLOM_HUTANG, CURRENT_USER)
+                    hutang_baru = {
+                        "username": CURRENT_USER,
+                        "id": str(uuid.uuid4())[:8],
+                        "tanggal": str(tgl_hutang),
+                        "asal_hutang": asal_hutang,
+                        "jenis_hutang": jenis_hutang,
+                        "nama_hutang": nama_hutang.strip(),
+                        "pemberi_pinjaman": pemberi if pemberi else "-",
+                        "total_hutang": nominal_hutang,
+                        "sudah_dibayar": 0.0,
+                        "status": "Belum Lunas",
+                        "keterangan": ket_hutang if ket_hutang else "-",
+                    }
+                    append_user_rows("hutang", [hutang_baru], KOLOM_HUTANG, CURRENT_USER)
                     st.success(f"{asal_hutang} **{nama_hutang}** ({jenis_hutang}) berhasil dicatat!")
                     st.rerun()
 
@@ -851,22 +848,17 @@ with tab3:
                         save_user_df("hutang", df_hutang, KOLOM_HUTANG, CURRENT_USER)
 
                         if potong_kas:
-                            trx_bayar = pd.DataFrame(
-                                [
-                                    {
-                                        "username": CURRENT_USER,
-                                        "id": str(uuid.uuid4())[:8],
-                                        "tanggal": str(tgl_bayar),
-                                        "jenis": "Pengeluaran",
-                                        "akun_saldo": sumber_bayar,
-                                        "kategori": "Cicilan / Bayar Hutang",
-                                        "nominal": nominal_bayar,
-                                        "keterangan": f"Bayar hutang: {nama_h}",
-                                    }
-                                ]
-                            )
-                            df_transaksi = pd.concat([df_transaksi, trx_bayar], ignore_index=True)
-                            save_user_df("transaksi", df_transaksi, KOLOM_TRANSAKSI, CURRENT_USER)
+                            trx_bayar = {
+                                "username": CURRENT_USER,
+                                "id": str(uuid.uuid4())[:8],
+                                "tanggal": str(tgl_bayar),
+                                "jenis": "Pengeluaran",
+                                "akun_saldo": sumber_bayar,
+                                "kategori": "Cicilan / Bayar Hutang",
+                                "nominal": nominal_bayar,
+                                "keterangan": f"Bayar hutang: {nama_h}",
+                            }
+                            append_user_rows("transaksi", [trx_bayar], KOLOM_TRANSAKSI, CURRENT_USER)
 
                         st.success(f"Pembayaran **{nama_h}** sebesar {format_rp(nominal_bayar)} tercatat!")
                         st.rerun()
@@ -981,7 +973,7 @@ with tab4:
         else:
             st.info("Belum ada data pendapatan.")
 
-# --- TAB 5: RIWAYAT, PRINT (MAKS. 30 HARI) & HAPUS ---
+# --- TAB 5: RIWAYAT, EDIT CEPAT, PRINT (MAKS. 30 HARI) & HAPUS ---
 with tab5:
     st.subheader("Riwayat Transaksi & Cetak Laporan (Maks. 30 Hari)")
     if df_transaksi.empty:
@@ -1063,13 +1055,37 @@ with tab5:
                     )
 
                 st.divider()
-                st.markdown("#### Hapus Transaksi")
-                id_hapus = st.selectbox("Pilih ID Transaksi yang ingin dihapus", df_view["id"].tolist())
-                if st.button("Hapus Transaksi Terpilih", type="secondary"):
-                    df_transaksi = df_transaksi[df_transaksi["id"] != id_hapus]
-                    save_user_df("transaksi", df_transaksi, KOLOM_TRANSAKSI, CURRENT_USER)
-                    st.success(f"Transaksi ID `{id_hapus}` berhasil dihapus.")
-                    st.rerun()
+                col_edit, col_hapus = st.columns(2)
+
+                with col_edit:
+                    st.markdown("#### ✏️ Edit Cepat Kategori / Keterangan")
+                    st.caption("Praktis untuk merapikan hasil input otomatis dari email bank.")
+                    id_edit = st.selectbox("Pilih ID Transaksi yang ingin diubah", df_view["id"].tolist(), key="sel_id_edit")
+                    row_edit = df_transaksi[df_transaksi["id"] == id_edit].iloc[0]
+                    opsi_kat_edit = sorted(list(set(KATEGORI_PENDAPATAN + KATEGORI_PENGELUARAN + ["Pindah Saldo / Top-Up"])))
+                    idx_kat_awal = opsi_kat_edit.index(row_edit["kategori"]) if row_edit["kategori"] in opsi_kat_edit else 0
+
+                    with st.form("form_edit_cepat"):
+                        kat_baru = st.selectbox("Kategori Baru", opsi_kat_edit, index=idx_kat_awal)
+                        ket_baru = st.text_input("Keterangan Baru", value=str(row_edit["keterangan"]))
+                        if st.form_submit_button("Simpan Perubahan", use_container_width=True):
+                            df_fresh = load_user_df("transaksi", KOLOM_TRANSAKSI, CURRENT_USER)
+                            df_fresh.loc[df_fresh["id"] == id_edit, "kategori"] = kat_baru
+                            df_fresh.loc[df_fresh["id"] == id_edit, "keterangan"] = ket_baru
+                            save_user_df("transaksi", df_fresh, KOLOM_TRANSAKSI, CURRENT_USER)
+                            st.success(f"Transaksi ID `{id_edit}` berhasil diperbarui!")
+                            st.rerun()
+
+                with col_hapus:
+                    st.markdown("#### 🗑️ Hapus Transaksi")
+                    st.caption("Hapus transaksi duplikat atau salah input.")
+                    id_hapus = st.selectbox("Pilih ID Transaksi yang ingin dihapus", df_view["id"].tolist(), key="sel_id_hapus")
+                    if st.button("Hapus Transaksi Terpilih", type="secondary", use_container_width=True):
+                        df_fresh = load_user_df("transaksi", KOLOM_TRANSAKSI, CURRENT_USER)
+                        df_fresh = df_fresh[df_fresh["id"] != id_hapus]
+                        save_user_df("transaksi", df_fresh, KOLOM_TRANSAKSI, CURRENT_USER)
+                        st.success(f"Transaksi ID `{id_hapus}` berhasil dihapus.")
+                        st.rerun()
 
 # --- TAB 6: PREDIKSI 3 TAHUN & ANALISIS GEMINI AI ---
 with tab6:
@@ -1079,7 +1095,6 @@ with tab6:
         "lalu memproyeksikan tren bulanan berdasarkan asumsi arus kas dan return investasi."
     )
 
-    # Hitung rata-rata bulanan otomatis dari data transaksi (jika sudah ada)
     default_pendapatan_bln = 10000000.0
     default_pengeluaran_bln = 6000000.0
     if not df_transaksi.empty:
