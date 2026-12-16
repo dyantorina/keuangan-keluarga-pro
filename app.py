@@ -1233,7 +1233,7 @@ Berikan analisis dalam 4 bagian singkat:
 """
                     client = genai.Client(api_key=api_key)
                     response = client.models.generate_content(
-                        model="gemini-3.5-flash",
+                        model="gemini-3.5-flash-lite",
                         contents=prompt_ai,
                     )
                     st.markdown(response.text)
