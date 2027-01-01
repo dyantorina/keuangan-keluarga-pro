@@ -69,6 +69,13 @@ def init_gsheet():
         st.secrets["gcp_service_account"], scopes=scopes
     )
     client = gspread.authorize(creds)
+    username = st.session_state.get("username", "")
+    user_sheets = st.secrets.get("user_sheets", {})
+    sheet_id = user_sheets.get(username)
+
+    if sheet_id:
+        return client.open_by_key(sheet_id)
+
     return client.open_by_url(st.secrets["SHEET_URL"])
 
 
