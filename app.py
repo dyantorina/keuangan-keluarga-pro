@@ -59,7 +59,7 @@ CURRENT_USER = st.session_state.username
 # ==========================================
 # KONEKSI GOOGLE SHEETS
 # ==========================================
-@st.cache_resource
+
 def init_gsheet():
     scopes = [
         "https://www.googleapis.com/auth/spreadsheets",
